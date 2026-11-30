@@ -1,7 +1,7 @@
 // Polymarket paper strategies (polymarket-btc5m, pm_strategies.py). No DB access here, so the
 // client page can import it. Add an entry whenever a new Polymarket paper run is started.
 
-export type PmStrategyKey = 'btc_5m' | 'eth_5m' | 'btc_15m';
+export type PmStrategyKey = 'btc_5m' | 'eth_5m' | 'btc_15m' | 'btc_15m_b5';
 
 export type PmStrategy = {
   key: PmStrategyKey; // strategy column in pm_paper_*_all
@@ -87,6 +87,27 @@ export const PM_STRATEGIES: PmStrategy[] = [
     ],
     historyNote: null,
     barsNote: 'Rule check at -10 s using the BTC 5m bars (reference only, no 15m-specific rule yet)',
+  },
+  {
+    key: 'btc_15m_b5',
+    slug: 'btc-15m-b5',
+    label: 'BTC 15m, 5 bp',
+    asset: 'BTC',
+    windowSeconds: 900,
+    offsets: [-20, -15, -10, -5, -3],
+    started: '2026-11-27',
+    title: 'Polymarket BTC 15-minute, |gap| at least 5 bp (paper)',
+    blurb:
+      'Observation only, no orders. Same rule as BTC 15m, with a stricter gap filter of 5 bp instead of 2 bp. A new BTC Up/Down market opens every 15 minutes, 96 a day, $100 per round.',
+    overview: [
+      'Side and timing as BTC 15m: BTC mid versus the 60-second average since t0 minus 60 s, at t0 minus 20, 15, 10, 5 and 3 seconds. Above the average means Up, below means Down. The Polymarket price never picks the side.',
+      'Trade only if |gap| is at least 5 bp and the favoured side best ask is at most 0.75. Stake $100 per round and decision time. The 5 bp filter was chosen after looking at the BTC 15m 2 bp data (OOS_ADDENDUM_02_btc15m_b5.md). Rows from 2026-11-27 04:45 UTC are backfilled from the 2 bp run and are exploratory; confirmatory rows start at 2026-11-30 05:28:43 UTC.',
+      COMMON_FILLS,
+      'Fees: taker 0.05 times (1 - p) per $, about 210 bp of the stake at a 0.58 price, maker 0 (rebate ignored). Outcome from the Chainlink BTC/USD TWAP settlement, resolved by Polymarket.',
+      SIMULATED,
+    ],
+    historyNote: null,
+    barsNote: 'Rule check at -10 s (primary: taker 0.5 s, 5 bp filter). Confirmatory sample only after 2026-11-30 05:28:43 UTC; not enough rows for a verdict yet.',
   },
 ];
 
