@@ -35,6 +35,28 @@ function when(row: { decision_time?: string | null; t0?: number | null }) {
   return '—';
 }
 
+/** Turn slug/t0 like btc-updown-5m-1796319300 into "BTC 5m · 2026-12-03 16:55–17:00 UTC". */
+function marketLabel(row: { slug?: string | null; t0?: number | null }) {
+  const slug = row.slug || '';
+  const fromSlug = slug.match(/(?:^|-)(\d{9,12})$/);
+  const t0 = Number(row.t0 ?? fromSlug?.[1]);
+  if (!Number.isFinite(t0) || t0 <= 0) return slug || '—';
+
+  let windowSec = 300;
+  let asset = 'BTC';
+  if (/eth/i.test(slug)) asset = 'ETH';
+  if (/15m/i.test(slug)) windowSec = 900;
+  else if (/5m/i.test(slug)) windowSec = 300;
+
+  const start = new Date(t0 * 1000);
+  const end = new Date((t0 + windowSec) * 1000);
+  const day = start.toISOString().slice(0, 10);
+  const hhmm = (d: Date) => d.toISOString().slice(11, 16);
+  const endDay = end.toISOString().slice(0, 10);
+  const endClock = endDay === day ? hhmm(end) : `${endDay} ${hhmm(end)}`;
+  return `${asset} ${windowSec / 60}m · ${day} ${hhmm(start)}–${endClock} UTC`;
+}
+
 function statusLabel(row: PmLiveOrder) {
   if (row.status) return row.status;
   if (row.skip_reason) return 'skipped';
@@ -140,7 +162,9 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
                   {rows.map((row) => (
                     <tr key={`${row.t0}-${row.dry_run}-${row.slug}`} className="border-b border-hl-border/40">
                       <td className="py-1.5 text-hl-muted whitespace-nowrap">{when(row)}</td>
-                      <td className="py-1.5">{row.slug || '—'}</td>
+                      <td className="py-1.5 whitespace-nowrap" title={row.slug || undefined}>
+                        {marketLabel(row)}
+                      </td>
                       <td className="py-1.5">
                         {row.side || '—'}
                         {row.paper_side && row.paper_side !== row.side ? (
