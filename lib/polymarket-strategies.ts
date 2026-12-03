@@ -4,6 +4,7 @@
 /** Live tab / page copy for the real BTC 5m book (not paper). */
 export const PM_LIVE_NAV = {
   href: '/polymarket/live',
+  ordersHref: '/polymarket/live/orders',
   label: 'BTC 5m live (≥2 bp)',
   title: 'Polymarket BTC 5m live (≥2 bp)',
   blurb:

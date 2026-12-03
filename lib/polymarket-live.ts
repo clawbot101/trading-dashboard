@@ -76,30 +76,49 @@ function publicError(err: unknown): string {
   return "Polymarket live database is unavailable.";
 }
 
-function emptyPayload(error: string | null, configured: boolean) {
+export const PM_LIVE_ORDERS_PAGE_SIZE = 30;
+
+function emptyPayload(
+  error: string | null,
+  configured: boolean,
+  limit = PM_LIVE_ORDERS_PAGE_SIZE,
+  offset = 0
+) {
   return {
     configured,
     rows: [] as PmLiveOrder[],
     summary: null as PmLiveSummary | null,
     equity: [] as PmLiveEquityPoint[],
+    limit,
+    offset,
+    total: 0,
     error,
   };
 }
 
-/** Real orders only (dry_run = 0). Summary, cumulative PnL curve, and recent rows. */
-export async function getPolymarketLiveOrders(limit = 40): Promise<{
+/** Real orders only (dry_run = 0). Summary + PnL curve always; rows are paginated. */
+export async function getPolymarketLiveOrders(
+  limit = PM_LIVE_ORDERS_PAGE_SIZE,
+  offset = 0
+): Promise<{
   configured: boolean;
   rows: PmLiveOrder[];
   summary: PmLiveSummary | null;
   equity: PmLiveEquityPoint[];
+  limit: number;
+  offset: number;
+  total: number;
   error: string | null;
 }> {
+  const safeLimit = Math.min(Math.max(1, Math.floor(limit) || PM_LIVE_ORDERS_PAGE_SIZE), 100);
+  const safeOffset = Math.max(0, Math.floor(offset) || 0);
+
   if (!pmLiveConnectionString()) {
-    return emptyPayload("POLYMARKET_LIVE_DATABASE_URL is not set.", false);
+    return emptyPayload("POLYMARKET_LIVE_DATABASE_URL is not set.", false, safeLimit, safeOffset);
   }
   const pool = pmLivePool();
   if (!pool) {
-    return emptyPayload("POLYMARKET_LIVE_DATABASE_URL is not set.", false);
+    return emptyPayload("POLYMARKET_LIVE_DATABASE_URL is not set.", false, safeLimit, safeOffset);
   }
   try {
     const [summaryRes, equityRes, rowsRes] = await Promise.all([
@@ -136,21 +155,22 @@ export async function getPolymarketLiveOrders(limit = 40): Promise<{
         FROM pm_live_orders
         WHERE dry_run = 0
         ORDER BY t0 DESC
-        LIMIT $1
+        LIMIT $1 OFFSET $2
         `,
-        [limit]
+        [safeLimit, safeOffset]
       ),
     ]);
 
     const s = summaryRes.rows[0] || {};
+    const total = Number(s.total_rows || 0);
     const summary: PmLiveSummary | null =
-      Number(s.total_rows || 0) === 0
+      total === 0
         ? null
         : {
             first_t0: s.first_t0 === null || s.first_t0 === undefined ? null : Number(s.first_t0),
             last_t0: s.last_t0 === null || s.last_t0 === undefined ? null : Number(s.last_t0),
             now_s: Number(s.now_s),
-            total_rows: Number(s.total_rows),
+            total_rows: total,
             filled: Number(s.filled),
             unfilled: Number(s.unfilled),
             rejected: Number(s.rejected),
@@ -177,9 +197,12 @@ export async function getPolymarketLiveOrders(limit = 40): Promise<{
       rows: rowsRes.rows as PmLiveOrder[],
       summary,
       equity,
+      limit: safeLimit,
+      offset: safeOffset,
+      total,
       error: null,
     };
   } catch (err) {
-    return emptyPayload(publicError(err), true);
+    return emptyPayload(publicError(err), true, safeLimit, safeOffset);
   }
 }
