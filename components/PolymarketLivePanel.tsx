@@ -117,8 +117,12 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
             <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
               <Stat label="Live PnL" value={usd(summary.pnl_usd)} tone={summary.pnl_usd} />
               <Stat label="Fills" value={String(summary.filled)} sub={`${summary.spent_usd.toFixed(2)} spent`} />
-              <Stat label="Hit rate" value={summary.hit_rate == null ? '—' : `${(summary.hit_rate * 100).toFixed(0)}%`} />
-              <Stat label="Avg fill px" value={num(summary.avg_fill_px, 3)} />
+              <Stat
+                label="Win rate"
+                value={summary.hit_rate == null ? '—' : `${(summary.hit_rate * 100).toFixed(0)}%`}
+                sub="of resolved fills"
+              />
+              <Stat label="Avg fill price" value={num(summary.avg_fill_px, 3)} sub="0–1 share px" />
               <Stat label="Unfilled / rejected" value={`${summary.unfilled} / ${summary.rejected}`} />
               <Stat label="Skipped / other" value={String(summary.skipped)} />
             </div>
