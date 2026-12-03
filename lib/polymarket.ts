@@ -247,7 +247,7 @@ export async function getPolymarketRounds(
              COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_5_usd") AS pnl_t05,
              COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd") AS pnl_t10,
              pnl_maker_a_usd AS pnl_a, pnl_maker_b_usd AS pnl_b,
-             value_C, value_D, fair_D, breakeven_D, sigma_scale
+             "value_C", "value_D", "fair_D", "breakeven_D", "sigma_scale"
       FROM pm_paper_decisions_all
       WHERE strategy = $1 AND "T_offset" = $2 AND "t0" >= EXTRACT(EPOCH FROM now()) - $3::int * 86400
       ORDER BY "t0" DESC
