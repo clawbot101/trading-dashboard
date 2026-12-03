@@ -43,7 +43,9 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
       store.set(key, { value, expiresAt: Date.now() + ttlMs });
       return value;
     } catch (err) {
-      if (hit) return hit.value;
+      // Only serve a recently-expired value (one TTL window). Older entries
+      // must not mask a recovered trading_state / equity_snapshots write.
+      if (hit && hit.expiresAt > Date.now() - ttlMs) return hit.value;
       throw err;
     } finally {
       inflight.delete(key);

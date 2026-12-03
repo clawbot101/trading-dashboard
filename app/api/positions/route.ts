@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 15_000;
 
 const PositionsParamsSchema = z.object({
   venue: z.string().default("all"),
@@ -48,7 +48,9 @@ export async function GET(req: NextRequest) {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=300',
+          // Book positions must not be CDN-cached: an empty response from a
+          // downtime window was sticking in the shared edge cache.
+          'Cache-Control': 'private, no-store',
         },
       }
     );

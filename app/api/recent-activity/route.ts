@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=300',
+          'Cache-Control': 'private, no-store',
         },
       }
     );

@@ -155,8 +155,13 @@ export async function getLivePositions(
           ORDER BY f.ts, f.fill_id
         ) AS running_qty
       FROM open_pos op
+      -- Session restarts rewrite trading_state.session_id; fills stay on the
+      -- older sessions. Match by strategy + account so hold-time still resolves.
+      JOIN trading_sessions fs
+        ON fs.strategy_name = op.strategy_name
+       AND fs.account_id = op.account_id
       JOIN fills f
-        ON f.session_id = op.session_id
+        ON f.session_id = fs.session_id
        AND f.venue = op.venue
        AND f.symbol = op.symbol
     ),
@@ -187,8 +192,11 @@ export async function getLivePositions(
         COALESCE(SUM(f.fee), 0) AS leg_fee
       FROM open_pos op
       INNER JOIN opened od ON od.state_key = op.state_key
+      JOIN trading_sessions fs
+        ON fs.strategy_name = op.strategy_name
+       AND fs.account_id = op.account_id
       JOIN fills f
-        ON f.session_id = op.session_id
+        ON f.session_id = fs.session_id
        AND f.venue = op.venue
        AND f.symbol = op.symbol
        AND f.ts >= od.opened_at

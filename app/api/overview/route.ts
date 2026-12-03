@@ -24,8 +24,9 @@ export const dynamic = "force-dynamic";
 // them off mid-flight, which is what surfaced in the browser as a connection error.
 export const maxDuration = 60;
 
-/** Snapshots are written every 5 minutes, so a 30s cache costs no real freshness. */
-const CACHE_TTL_MS = 120_000;
+/** Snapshots are written every 5 minutes; keep in-process TTL short so a fresh
+ *  equity row (or restored position) shows up on the next browser poll. */
+const CACHE_TTL_MS = 30_000;
 
 /**
  * Selectable sections. Only `stats` and `curve` depend on the selected strategy;
@@ -120,9 +121,10 @@ export async function GET(req: NextRequest) {
       },
       {
         headers: {
-          // Let the CDN absorb polling from every open tab so the database sees
-          // at most one recomputation per window.
-          'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=600',
+          // Authenticated terminal: never let the CDN serve a shared stale
+          // overview (that is what kept Alphatrend equity stuck on Nov 16).
+          // In-process `cached()` still collapses duplicate polls per instance.
+          'Cache-Control': 'private, no-store',
         },
       }
     );
