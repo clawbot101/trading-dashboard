@@ -7,7 +7,12 @@ export const PM_LIVE_NAV = {
   label: 'BTC 5m live (≥2 bp)',
   title: 'Polymarket BTC 5m live (≥2 bp)',
   blurb:
-    'Live BTC Up/Down 5-minute book. Stake ~$5. Trade when gap ≥ 2 bp and favoured ask ≤ 0.75. Paper tabs stay observation-only.',
+    'Live BTC Up/Down 5m: |gap| ≥ 2 bp, ask ≤ 0.75, t0 − 10 s, ~$5 FAK. Latency/fill vs paper; observation paper still runs.',
+  overview: [
+    'Market: BTC Up/Down 5-minute. Entry: |gap| ≥ 2 bp, favoured ask ≤ 0.75. Decision at t0 − 10 s (paper still logs other offsets).',
+    'Size ~$5, FAK, hold to resolution. Purpose: live latency / fill vs paper; observation paper still runs in parallel.',
+    'Source: pm_live_orders (dry_run = 0) via POLYMARKET_LIVE_DATABASE_URL.',
+  ],
 } as const;
 
 export type PmStrategyKey = 'btc_5m' | 'eth_5m' | 'btc_15m' | 'btc_15m_b5';

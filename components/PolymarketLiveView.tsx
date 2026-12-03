@@ -33,8 +33,9 @@ export default function PolymarketLiveView() {
 
       <div className="panel p-3 space-y-1 text-xs text-hl-secondary">
         <div className="text-sm text-hl-text font-medium">{PM_LIVE_NAV.label}</div>
-        <div>Source: pm_live_orders via POLYMARKET_LIVE_DATABASE_URL (separate from paper DATABASE_URL).</div>
-        <div>Shows real fills only (dry_run = 0): summary, cumulative PnL, recent rounds, vs-paper fill px when joined.</div>
+        {PM_LIVE_NAV.overview.map((line) => (
+          <div key={line}>{line}</div>
+        ))}
       </div>
 
       <PolymarketLivePanel />

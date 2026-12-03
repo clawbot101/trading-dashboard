@@ -54,7 +54,7 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
         <div>
           <div className="text-xs text-hl-secondary">{PM_LIVE_NAV.label}</div>
           <div className="text-[10px] text-hl-muted">
-            Real orders from pm_live_orders (dry_run = 0). Paper books are on the strategy tabs.
+            Real fills · ~$5 FAK · t0−10s · |gap| ≥ 2 bp (pm_live_orders, dry_run = 0). Paper tabs stay observation-only.
           </div>
         </div>
         <div className="flex items-center gap-3 text-[10px] text-hl-muted">
