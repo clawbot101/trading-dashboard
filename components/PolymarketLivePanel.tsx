@@ -1,10 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import useSWR from 'swr';
 import PmEquityChart from './PmEquityChart';
-import type { PmLiveEquityPoint, PmLiveSummary } from '../lib/polymarket-live';
+import type { PmLiveEquityPoint, PmLiveOrder, PmLiveSummary } from '../lib/polymarket-live';
 import { PM_LIVE_NAV } from '../lib/polymarket-strategies';
+
+/** Keep in sync with PM_LIVE_ORDERS_PAGE_SIZE in lib/polymarket-live.ts */
+const PAGE_SIZE = 30;
 
 const fetcher = async (url: string) => {
   const r = await fetch(url);
@@ -23,16 +27,37 @@ function num(n: number | null | undefined, dp = 2) {
   return Number(n).toFixed(dp);
 }
 
-/** Polymarket live ledger: summary + fill PnL curve. Detailed orders live on a separate page. */
+function when(row: { decision_time?: string | null; t0?: number | null }) {
+  if (row.decision_time) {
+    return String(row.decision_time).replace('T', ' ').replace(/\.\d+/, '').replace('+00:00', ' UTC');
+  }
+  if (row.t0) return new Date(Number(row.t0) * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  return '—';
+}
+
+function statusLabel(row: PmLiveOrder) {
+  if (row.status) return row.status;
+  if (row.skip_reason) return 'skipped';
+  return 'pending';
+}
+
+/** Polymarket live ledger: summary, fill PnL curve, orders under the chart (30 / page). */
 export default function PolymarketLivePanel({ paused = false }: { paused?: boolean }) {
-  // Summary + equity only; table rows load on /polymarket/live/orders.
-  const { data, error } = useSWR('/api/polymarket-live?limit=1&offset=0', fetcher, {
-    refreshInterval: paused ? 0 : 30000,
-    keepPreviousData: true,
-  });
+  const [page, setPage] = useState(1);
+  const offset = (page - 1) * PAGE_SIZE;
+  const { data, error } = useSWR(
+    `/api/polymarket-live?limit=${PAGE_SIZE}&offset=${offset}`,
+    fetcher,
+    {
+      refreshInterval: paused ? 0 : 30000,
+      keepPreviousData: true,
+    }
+  );
+  const rows: PmLiveOrder[] = data?.rows ?? [];
   const summary: PmLiveSummary | null = data?.summary ?? null;
   const equity: PmLiveEquityPoint[] = data?.equity ?? [];
   const totalRows = Number(data?.total ?? summary?.total_rows ?? 0);
+  const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
   const problem = data?.error || (error ? 'Could not load Polymarket live orders.' : null);
   const configured = data?.configured !== false;
 
@@ -62,7 +87,7 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
             </div>
           ) : null}
         </div>
-      ) : !summary && totalRows === 0 ? (
+      ) : !summary && rows.length === 0 ? (
         <div className="panel p-4 text-sm text-hl-muted">No Polymarket live orders yet.</div>
       ) : (
         <>
@@ -89,22 +114,103 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
             </div>
           ) : null}
 
-          <Link
-            href={PM_LIVE_NAV.ordersHref}
-            className="panel p-4 flex items-center justify-between gap-3 hover:bg-hl-hover transition-colors group"
-          >
-            <div>
-              <div className="text-sm text-hl-text font-medium">Detailed orders</div>
+          <div className="panel p-4">
+            <div className="flex items-baseline justify-between gap-3 mb-2 flex-wrap">
+              <div className="text-xs text-hl-secondary">Orders</div>
               <div className="text-[10px] text-hl-muted">
-                {totalRows > 0
-                  ? `${totalRows} rounds · 30 per page · status, fill, PnL, vs paper`
-                  : 'All live rounds, paginated'}
+                {totalRows} rounds · {PAGE_SIZE} per page
               </div>
             </div>
-            <span className="text-hl-accent text-lg group-hover:translate-x-0.5 transition-transform" aria-hidden>
-              →
-            </span>
-          </Link>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-hl-border text-[10px] uppercase tracking-wide text-hl-muted">
+                    <th className="pb-2 text-left font-normal">Time</th>
+                    <th className="pb-2 text-left font-normal">Market</th>
+                    <th className="pb-2 text-left font-normal">Side</th>
+                    <th className="pb-2 text-right font-normal">Gap bp</th>
+                    <th className="pb-2 text-left font-normal">Status</th>
+                    <th className="pb-2 text-right font-normal">Size</th>
+                    <th className="pb-2 text-right font-normal">Fill</th>
+                    <th className="pb-2 text-right font-normal">PnL</th>
+                    <th className="pb-2 text-right font-normal">vs paper px</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={`${row.t0}-${row.dry_run}-${row.slug}`} className="border-b border-hl-border/40">
+                      <td className="py-1.5 text-hl-muted whitespace-nowrap">{when(row)}</td>
+                      <td className="py-1.5">{row.slug || '—'}</td>
+                      <td className="py-1.5">
+                        {row.side || '—'}
+                        {row.paper_side && row.paper_side !== row.side ? (
+                          <span className="text-hl-muted"> · paper {row.paper_side}</span>
+                        ) : null}
+                      </td>
+                      <td className="py-1.5 text-right font-num">{num(row.gap_bp, 2)}</td>
+                      <td className="py-1.5">
+                        {statusLabel(row)}
+                        {row.skip_reason ? <span className="text-hl-muted"> · {row.skip_reason}</span> : null}
+                        {row.winner ? <span className="text-hl-muted"> · won {row.winner}</span> : null}
+                      </td>
+                      <td className="py-1.5 text-right font-num">
+                        {row.size_usd != null ? `$${num(row.size_usd, 2)}` : '—'}
+                      </td>
+                      <td className="py-1.5 text-right font-num">
+                        {row.filled_shares != null
+                          ? `${num(row.filled_shares, 2)} @ ${num(row.avg_fill_px, 3)}`
+                          : '—'}
+                      </td>
+                      <td
+                        className={`py-1.5 text-right font-num ${
+                          Number(row.pnl_usd) > 0
+                            ? 'text-hl-profit'
+                            : Number(row.pnl_usd) < 0
+                              ? 'text-hl-loss'
+                              : ''
+                        }`}
+                      >
+                        {row.pnl_usd == null ? '—' : usd(row.pnl_usd)}
+                      </td>
+                      <td className="py-1.5 text-right font-num text-hl-muted">
+                        {row.diff_px == null ? '—' : num(row.diff_px, 4)}
+                      </td>
+                    </tr>
+                  ))}
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-4 text-hl-muted text-sm">
+                        No orders on this page.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            {totalRows > 0 ? (
+              <div className="flex items-center justify-between mt-3 text-sm">
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1}
+                  className="px-3 py-1 rounded bg-hl-hover disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Previous
+                </button>
+                <div className="text-hl-secondary">
+                  Page {page} of {totalPages} ({totalRows} orders)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages}
+                  className="px-3 py-1 rounded bg-hl-hover disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Next
+                </button>
+              </div>
+            ) : null}
+          </div>
         </>
       )}
     </div>
