@@ -33,7 +33,7 @@ export type PmStrategy = {
 };
 
 const COMMON_FILLS =
-  'Taker: buy at the decision-time ask, after a 0.2, 0.5 or 1.0 second delay, limit 0.01 above the decision average price. Maker: rest a bid on the favoured side (a: join best bid, cancel at t0; b: cancel at t0 plus 5 s). Filled from real trades, queue-aware.';
+  'Taker: buy at the decision-time ask, after a 0.3, 0.5, 1.0 or 1.75 second delay, limit 0.01 above the decision average price. Maker: rest a bid on the favoured side (a: join best bid, cancel at t0; b: cancel at t0 plus 5 s). Filled from real trades, queue-aware.';
 const SIMULATED =
   'Observation only: no orders are sent and no keys are used. Fills are simulated from the recorded Polymarket order book and trades, so they are not real fills.';
 

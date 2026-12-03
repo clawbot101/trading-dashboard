@@ -10,7 +10,8 @@ export { PM_STRATEGIES, pmStrategyByKey, pmStrategyBySlug } from './polymarket-s
 export type { PmStrategy, PmStrategyKey } from './polymarket-strategies';
 
 export const PM_OFFSETS = [-20, -15, -10, -5, -3];
-export const PM_VARIANTS = ['taker_L0.2', 'taker_L0.5', 'taker_L1.0', 'maker_a', 'maker_b'] as const;
+/** v4 delays: 0.3 / 0.5 / 1.0 (plus 1.75 in the ledger; UI shows the three primary). */
+export const PM_VARIANTS = ['taker_L0.3', 'taker_L0.5', 'taker_L1.0', 'maker_a', 'maker_b'] as const;
 
 /** Rounds sent to the page per request: one decision time, at most this many days back. */
 export const PM_ROUNDS_DAYS = 365;
@@ -30,9 +31,13 @@ export type PmStatus = {
   now_s: number;
 };
 
+/** Value-filter tag on summary rows: plain (no filter) or A/B/C/D from `variant|vX` keys. */
+export type PmValueFilter = 'plain' | 'A' | 'B' | 'C' | 'D';
+
 export type PmSummaryRow = {
   T_offset: number;
-  variant: string;
+  variant: string; // delay/maker key, e.g. taker_L0.5 (value tag stripped)
+  value_variant: PmValueFilter;
   markets: number;
   traded: number;
   fills: number | null; // filled resolved rounds (n behind per $ and the 90% range)
@@ -49,11 +54,25 @@ export type PmSummaryRow = {
   computed_at: string | null;
 };
 
+/** Parse summary variant keys like `taker_L0.5|vD` → { variant, value_variant }. */
+export function parsePmSummaryVariant(raw: string): { variant: string; value_variant: PmValueFilter } {
+  const m = String(raw || '').match(/^(.*)\|v([ABCD])$/);
+  if (m) return { variant: normalizePmVariant(m[1]), value_variant: m[2] as PmValueFilter };
+  return { variant: normalizePmVariant(String(raw || '')), value_variant: 'plain' };
+}
+
+/** Map legacy summary keys (taker_L0.2) onto v4 UI keys (taker_L0.3). */
+export function normalizePmVariant(raw: string): string {
+  if (raw === 'taker_L0.2') return 'taker_L0.3';
+  if (raw === 'taker_L1') return 'taker_L1.0';
+  return raw;
+}
+
 export type PmDailyRow = {
   day: string;
   T_offset: number;
   traded: number;
-  'taker_L0.2': number;
+  'taker_L0.3': number;
   'taker_L0.5': number;
   'taker_L1.0': number;
   maker_a: number;
@@ -71,13 +90,26 @@ export type PmRoundRow = {
   skip_reason: string | null;
   ask: number | null; // best ask on the favoured side at decision time
   px_decision: number | null; // average price to buy $100 at decision time
-  fr_t02: number | null; px_t02: number | null; // taker, 0.2 s delay: fill ratio, average fill price
-  fr_t05: number | null; px_t05: number | null;
-  fr_t10: number | null; px_t10: number | null;
-  bid_a: number | null; usd_a: number | null; // maker a: bid price, filled $
-  bid_b: number | null; usd_b: number | null;
-  pnl_t02: number | null; pnl_t05: number | null; pnl_t10: number | null;
-  pnl_a: number | null; pnl_b: number | null;
+  fr_t03: number | null;
+  px_t03: number | null; // taker, 0.3 s
+  fr_t05: number | null;
+  px_t05: number | null;
+  fr_t10: number | null;
+  px_t10: number | null;
+  bid_a: number | null;
+  usd_a: number | null; // maker a: bid price, filled $
+  bid_b: number | null;
+  usd_b: number | null;
+  pnl_t03: number | null;
+  pnl_t05: number | null;
+  pnl_t10: number | null;
+  pnl_a: number | null;
+  pnl_b: number | null;
+  value_C?: boolean | null;
+  value_D?: boolean | null;
+  fair_D?: number | null;
+  breakeven_D?: number | null;
+  sigma_scale?: number | null;
 };
 
 export type PmMarketRow = {
@@ -136,13 +168,13 @@ export async function getPolymarketSummary(strategy: PmStrategyKey = PM_DEFAULT_
     `,
       [strategy]
     ),
-    // Same rows the summary job counts: traded, resolved, and filled (> 0).
+    // v4 stake-$100 fill columns on pm_paper_decisions_all (0.2 / 1.0 aliases are gone).
     query<any>(
       `
       SELECT "T_offset",
-             COUNT(*) FILTER (WHERE "fill_ratio_0.2" > 0)::int AS "taker_L0.2",
-             COUNT(*) FILTER (WHERE "fill_ratio_0.5" > 0)::int AS "taker_L0.5",
-             COUNT(*) FILTER (WHERE "fill_ratio_1.0" > 0)::int AS "taker_L1.0",
+             COUNT(*) FILTER (WHERE COALESCE("fill_ratio_0.3_100", "fill_ratio_0.3_5") > 0)::int AS "taker_L0.3",
+             COUNT(*) FILTER (WHERE COALESCE("fill_ratio_0.5_100", "fill_ratio_0.5") > 0)::int AS "taker_L0.5",
+             COUNT(*) FILTER (WHERE COALESCE("fill_ratio_1_100", "fill_ratio_1_5") > 0)::int AS "taker_L1.0",
              COUNT(*) FILTER (WHERE filled_usd_a > 0)::int AS maker_a,
              COUNT(*) FILTER (WHERE filled_usd_b > 0)::int AS maker_b
       FROM pm_paper_decisions_all
@@ -154,11 +186,17 @@ export async function getPolymarketSummary(strategy: PmStrategyKey = PM_DEFAULT_
   ]);
   const fillsBy = new Map<number, any>(fills.map((f) => [Number(f.T_offset), f]));
   return summary.map((r) => {
+    const parsed = parsePmSummaryVariant(String(r.variant));
     const f = fillsBy.get(Number(r.T_offset));
     return {
       ...r,
       T_offset: Number(r.T_offset),
-      fills: f && f[r.variant] !== undefined ? Number(f[r.variant]) : null,
+      variant: parsed.variant,
+      value_variant: parsed.value_variant,
+      fills:
+        parsed.value_variant === 'plain' && f && f[parsed.variant] !== undefined
+          ? Number(f[parsed.variant])
+          : null,
       computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
     };
   });
@@ -170,9 +208,9 @@ export async function getPolymarketDaily(strategy: PmStrategyKey = PM_DEFAULT_ST
     SELECT to_char(to_timestamp("t0") AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
            "T_offset",
            COUNT(*) FILTER (WHERE traded AND won IS NOT NULL)::int AS traded,
-           COALESCE(SUM("pnl_taker_0.2_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.2",
-           COALESCE(SUM("pnl_taker_0.5_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.5",
-           COALESCE(SUM("pnl_taker_1.0_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L1.0",
+           COALESCE(SUM(COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.3",
+           COALESCE(SUM(COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.5",
+           COALESCE(SUM(COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L1.0",
            COALESCE(SUM("pnl_maker_a_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS maker_a,
            COALESCE(SUM("pnl_maker_b_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS maker_b
     FROM pm_paper_decisions_all
@@ -197,13 +235,19 @@ export async function getPolymarketRounds(
     SELECT * FROM (
       SELECT "t0"::bigint AS t0, "T_offset", side, winner, won, gap_bp, traded, skip_reason,
              fav_best_ask AS ask, px_decision_100 AS px_decision,
-             "fill_ratio_0.2" AS fr_t02, "px_fill_0.2" AS px_t02,
-             "fill_ratio_0.5" AS fr_t05, "px_fill_0.5" AS px_t05,
-             "fill_ratio_1.0" AS fr_t10, "px_fill_1.0" AS px_t10,
+             COALESCE("fill_ratio_0.3_100", "fill_ratio_0.3_5") AS fr_t03,
+             COALESCE("px_fill_0.3_100", "px_fill_0.3_5") AS px_t03,
+             COALESCE("fill_ratio_0.5_100", "fill_ratio_0.5") AS fr_t05,
+             COALESCE("px_fill_0.5_100", "px_fill_0.5") AS px_t05,
+             COALESCE("fill_ratio_1_100", "fill_ratio_1_5") AS fr_t10,
+             COALESCE("px_fill_1_100", "px_fill_1_5") AS px_t10,
              maker_bid_a AS bid_a, filled_usd_a AS usd_a,
              maker_bid_b AS bid_b, filled_usd_b AS usd_b,
-             "pnl_taker_0.2_usd" AS pnl_t02, "pnl_taker_0.5_usd" AS pnl_t05, "pnl_taker_1.0_usd" AS pnl_t10,
-             pnl_maker_a_usd AS pnl_a, pnl_maker_b_usd AS pnl_b
+             COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd") AS pnl_t03,
+             COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_usd") AS pnl_t05,
+             COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd") AS pnl_t10,
+             pnl_maker_a_usd AS pnl_a, pnl_maker_b_usd AS pnl_b,
+             value_C, value_D, fair_D, breakeven_D, sigma_scale
       FROM pm_paper_decisions_all
       WHERE strategy = $1 AND "T_offset" = $2 AND "t0" >= EXTRACT(EPOCH FROM now()) - $3::int * 86400
       ORDER BY "t0" DESC
@@ -219,6 +263,11 @@ export async function getPolymarketRounds(
     T_offset: Number(r.T_offset),
     won: r.won === null ? null : Number(r.won),
     traded: Boolean(r.traded),
+    value_C: r.value_C == null ? null : Boolean(r.value_C),
+    value_D: r.value_D == null ? null : Boolean(r.value_D),
+    fair_D: r.fair_D == null ? null : Number(r.fair_D),
+    breakeven_D: r.breakeven_D == null ? null : Number(r.breakeven_D),
+    sigma_scale: r.sigma_scale == null ? null : Number(r.sigma_scale),
   }));
 }
 
