@@ -209,7 +209,7 @@ export async function getPolymarketDaily(strategy: PmStrategyKey = PM_DEFAULT_ST
            "T_offset",
            COUNT(*) FILTER (WHERE traded AND won IS NOT NULL)::int AS traded,
            COALESCE(SUM(COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.3",
-           COALESCE(SUM(COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.5",
+           COALESCE(SUM(COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.5",
            COALESCE(SUM(COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L1.0",
            COALESCE(SUM("pnl_maker_a_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS maker_a,
            COALESCE(SUM("pnl_maker_b_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS maker_b
@@ -244,7 +244,7 @@ export async function getPolymarketRounds(
              maker_bid_a AS bid_a, filled_usd_a AS usd_a,
              maker_bid_b AS bid_b, filled_usd_b AS usd_b,
              COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd") AS pnl_t03,
-             COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_usd") AS pnl_t05,
+             COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_5_usd") AS pnl_t05,
              COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd") AS pnl_t10,
              pnl_maker_a_usd AS pnl_a, pnl_maker_b_usd AS pnl_b,
              value_C, value_D, fair_D, breakeven_D, sigma_scale
