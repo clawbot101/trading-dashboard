@@ -1,5 +1,25 @@
 import { query } from './db';
-import { PM_DEFAULT_STRATEGY, type PmStrategyKey } from './polymarket-strategies';
+import {
+  PM_DEFAULT_STRATEGY,
+  pmSourceKey,
+  pmStrategyByKey,
+  type PmStrategy,
+  type PmStrategyKey,
+} from './polymarket-strategies';
+
+function resolvePm(strategy: PmStrategyKey | PmStrategy = PM_DEFAULT_STRATEGY.key): {
+  key: PmStrategyKey;
+  source: string;
+  valueFilter: 'plain' | 'C' | 'D';
+} {
+  const s = typeof strategy === 'string' ? pmStrategyByKey(strategy) : strategy;
+  const meta = s ?? PM_DEFAULT_STRATEGY;
+  return {
+    key: meta.key,
+    source: pmSourceKey(meta),
+    valueFilter: meta.valueFilter ?? 'plain',
+  };
+}
 
 // Read-only views over the Polymarket paper tables written by polymarket-btc5m (pm_db.py).
 // pm_paper_*_all union the original BTC 5m tables with the per-strategy v2 tables and carry a
@@ -124,6 +144,7 @@ export type PmMarketRow = {
 };
 
 export async function getPolymarketStatus(strategy: PmStrategyKey = PM_DEFAULT_STRATEGY.key): Promise<PmStatus | null> {
+  const { source } = resolvePm(strategy);
   const rows = await query<any>(
     `
     SELECT COUNT(*)::int AS total_markets,
@@ -138,7 +159,7 @@ export async function getPolymarketStatus(strategy: PmStrategyKey = PM_DEFAULT_S
     FROM pm_paper_markets_all
     WHERE strategy = $1
   `,
-    [strategy]
+    [source]
   );
   const r = rows[0];
   if (!r || Number(r.total_markets) === 0) return null;
@@ -157,6 +178,13 @@ export async function getPolymarketStatus(strategy: PmStrategyKey = PM_DEFAULT_S
 
 /** Cumulative summary per decision time and variant, with the number of filled rounds. */
 export async function getPolymarketSummary(strategy: PmStrategyKey = PM_DEFAULT_STRATEGY.key): Promise<PmSummaryRow[]> {
+  const { source, valueFilter } = resolvePm(strategy);
+  const valuePred =
+    valueFilter === 'D'
+      ? 'AND "value_D" IS TRUE'
+      : valueFilter === 'C'
+        ? 'AND "value_C" IS TRUE'
+        : '';
   const [summary, fills] = await Promise.all([
     query<any>(
       `
@@ -166,7 +194,7 @@ export async function getPolymarketSummary(strategy: PmStrategyKey = PM_DEFAULT_
       WHERE strategy = $1 AND scope = 'all'
       ORDER BY "T_offset", variant
     `,
-      [strategy]
+      [source]
     ),
     // v4 stake-$100 fill columns on pm_paper_decisions_all (0.2 / 1.0 aliases are gone).
     query<any>(
@@ -179,46 +207,53 @@ export async function getPolymarketSummary(strategy: PmStrategyKey = PM_DEFAULT_
              COUNT(*) FILTER (WHERE filled_usd_b > 0)::int AS maker_b
       FROM pm_paper_decisions_all
       WHERE strategy = $1 AND traded AND won IS NOT NULL
+        ${valuePred}
       GROUP BY 1
     `,
-      [strategy]
+      [source]
     ),
   ]);
   const fillsBy = new Map<number, any>(fills.map((f) => [Number(f.T_offset), f]));
-  return summary.map((r) => {
-    const parsed = parsePmSummaryVariant(String(r.variant));
-    const f = fillsBy.get(Number(r.T_offset));
-    return {
-      ...r,
-      T_offset: Number(r.T_offset),
-      variant: parsed.variant,
-      value_variant: parsed.value_variant,
-      fills:
-        parsed.value_variant === 'plain' && f && f[parsed.variant] !== undefined
-          ? Number(f[parsed.variant])
-          : null,
-      computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
-    };
-  });
+  return summary
+    .map((r) => {
+      const parsed = parsePmSummaryVariant(String(r.variant));
+      const f = fillsBy.get(Number(r.T_offset));
+      return {
+        ...r,
+        T_offset: Number(r.T_offset),
+        variant: parsed.variant,
+        value_variant: parsed.value_variant,
+        fills: f && f[parsed.variant] !== undefined ? Number(f[parsed.variant]) : null,
+        computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
+      };
+    })
+    .filter((r) => r.value_variant === valueFilter);
 }
 
 export async function getPolymarketDaily(strategy: PmStrategyKey = PM_DEFAULT_STRATEGY.key): Promise<PmDailyRow[]> {
+  const { source, valueFilter } = resolvePm(strategy);
+  const pass =
+    valueFilter === 'D'
+      ? '"value_D" IS TRUE'
+      : valueFilter === 'C'
+        ? '"value_C" IS TRUE'
+        : 'traded';
   return query<PmDailyRow>(
     `
     SELECT to_char(to_timestamp("t0") AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
            "T_offset",
-           COUNT(*) FILTER (WHERE traded AND won IS NOT NULL)::int AS traded,
-           COALESCE(SUM(COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.3",
-           COALESCE(SUM(COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L0.5",
-           COALESCE(SUM(COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd")) FILTER (WHERE traded AND won IS NOT NULL), 0) AS "taker_L1.0",
-           COALESCE(SUM("pnl_maker_a_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS maker_a,
-           COALESCE(SUM("pnl_maker_b_usd") FILTER (WHERE traded AND won IS NOT NULL), 0) AS maker_b
+           COUNT(*) FILTER (WHERE (${pass}) AND won IS NOT NULL)::int AS traded,
+           COALESCE(SUM(COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd")) FILTER (WHERE (${pass}) AND won IS NOT NULL), 0) AS "taker_L0.3",
+           COALESCE(SUM(COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_5_usd")) FILTER (WHERE (${pass}) AND won IS NOT NULL), 0) AS "taker_L0.5",
+           COALESCE(SUM(COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd")) FILTER (WHERE (${pass}) AND won IS NOT NULL), 0) AS "taker_L1.0",
+           COALESCE(SUM("pnl_maker_a_usd") FILTER (WHERE (${pass}) AND won IS NOT NULL), 0) AS maker_a,
+           COALESCE(SUM("pnl_maker_b_usd") FILTER (WHERE (${pass}) AND won IS NOT NULL), 0) AS maker_b
     FROM pm_paper_decisions_all
     WHERE strategy = $1 AND won IS NOT NULL
     GROUP BY 1, 2
     ORDER BY 1, 2
   `,
-    [strategy]
+    [source]
   );
 }
 
@@ -230,6 +265,12 @@ export async function getPolymarketRounds(
   strategy: PmStrategyKey = PM_DEFAULT_STRATEGY.key,
   offset = -10
 ): Promise<PmRoundRow[]> {
+  const { source, valueFilter } = resolvePm(strategy);
+  // value_* / fair_D only exist on the BTC 5m ledger. Other paper books must not select them.
+  const valueSelect =
+    source === 'btc_5m'
+      ? `, "value_C", "value_D", "fair_D", "breakeven_D", "sigma_scale"`
+      : `, NULL::boolean AS "value_C", NULL::boolean AS "value_D", NULL::float8 AS "fair_D", NULL::float8 AS "breakeven_D", NULL::float8 AS "sigma_scale"`;
   const rows = await query<any>(
     `
     SELECT * FROM (
@@ -246,8 +287,8 @@ export async function getPolymarketRounds(
              COALESCE("pnl_taker_0.3_100_usd", "pnl_taker_0.3_5_usd") AS pnl_t03,
              COALESCE("pnl_taker_0.5_100_usd", "pnl_taker_0.5_5_usd") AS pnl_t05,
              COALESCE("pnl_taker_1_100_usd", "pnl_taker_1_5_usd") AS pnl_t10,
-             pnl_maker_a_usd AS pnl_a, pnl_maker_b_usd AS pnl_b,
-             "value_C", "value_D", "fair_D", "breakeven_D", "sigma_scale"
+             pnl_maker_a_usd AS pnl_a, pnl_maker_b_usd AS pnl_b
+             ${valueSelect}
       FROM pm_paper_decisions_all
       WHERE strategy = $1 AND "T_offset" = $2 AND "t0" >= EXTRACT(EPOCH FROM now()) - $3::int * 86400
       ORDER BY "t0" DESC
@@ -255,24 +296,34 @@ export async function getPolymarketRounds(
     ) r
     ORDER BY t0
   `,
-    [strategy, offset, PM_ROUNDS_DAYS, PM_ROUNDS_LIMIT]
+    [source, offset, PM_ROUNDS_DAYS, PM_ROUNDS_LIMIT]
   );
-  return rows.map((r) => ({
-    ...r,
-    t0: Number(r.t0),
-    T_offset: Number(r.T_offset),
-    won: r.won === null ? null : Number(r.won),
-    traded: Boolean(r.traded),
-    value_C: r.value_C == null ? null : Boolean(r.value_C),
-    value_D: r.value_D == null ? null : Boolean(r.value_D),
-    fair_D: r.fair_D == null ? null : Number(r.fair_D),
-    breakeven_D: r.breakeven_D == null ? null : Number(r.breakeven_D),
-    sigma_scale: r.sigma_scale == null ? null : Number(r.sigma_scale),
-  }));
+  return rows
+    .map((r) => {
+      const value_C = r.value_C == null ? null : Boolean(r.value_C);
+      const value_D = r.value_D == null ? null : Boolean(r.value_D);
+      const baseTraded = Boolean(r.traded);
+      const traded =
+        valueFilter === 'D' ? value_D === true : valueFilter === 'C' ? value_C === true : baseTraded;
+      return {
+        ...r,
+        t0: Number(r.t0),
+        T_offset: Number(r.T_offset),
+        won: r.won === null ? null : Number(r.won),
+        traded,
+        value_C,
+        value_D,
+        fair_D: r.fair_D == null ? null : Number(r.fair_D),
+        breakeven_D: r.breakeven_D == null ? null : Number(r.breakeven_D),
+        sigma_scale: r.sigma_scale == null ? null : Number(r.sigma_scale),
+      };
+    })
+    .filter((r) => (valueFilter === 'D' || valueFilter === 'C' ? r.traded : true));
 }
 
 /** Newest markets with their recording stats (health of the paper run). */
 export async function getPolymarketRecentMarkets(strategy: PmStrategyKey = PM_DEFAULT_STRATEGY.key): Promise<PmMarketRow[]> {
+  const { source } = resolvePm(strategy);
   const rows = await query<any>(
     `
     SELECT "t0"::bigint AS t0, status, winner, pm_msgs, trades, ws_gaps, ref_ticks, written_at
@@ -281,7 +332,7 @@ export async function getPolymarketRecentMarkets(strategy: PmStrategyKey = PM_DE
     ORDER BY "t0" DESC
     LIMIT $2
   `,
-    [strategy, PM_RECENT_MARKETS]
+    [source, PM_RECENT_MARKETS]
   );
   return rows.map((r) => ({
     ...r,

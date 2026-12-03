@@ -15,10 +15,14 @@ export const PM_LIVE_NAV = {
   ],
 } as const;
 
-export type PmStrategyKey = 'btc_5m' | 'eth_5m' | 'btc_15m' | 'btc_15m_b5';
+export type PmStrategyKey = 'btc_5m' | 'btc_5m_d' | 'eth_5m' | 'btc_15m' | 'btc_15m_b5';
 
 export type PmStrategy = {
-  key: PmStrategyKey; // strategy column in pm_paper_*_all
+  key: PmStrategyKey; // UI / API key (may be a value-filter view over another book)
+  /** Postgres strategy column in pm_paper_*_all. Defaults to `key`. */
+  sourceKey?: 'btc_5m' | 'eth_5m' | 'btc_15m' | 'btc_15m_b5';
+  /** When set, summary/rounds use this value-filter slice of the source book. */
+  valueFilter?: 'plain' | 'C' | 'D';
   slug: string; // URL: /polymarket/<slug>
   label: string; // selector tab
   asset: 'BTC' | 'ETH';
@@ -31,6 +35,10 @@ export type PmStrategy = {
   historyNote: string | null; // backtest reference line, BTC 5m only
   barsNote: string; // how the 14-day bars apply to this strategy
 };
+
+export function pmSourceKey(s: PmStrategy): string {
+  return s.sourceKey ?? s.key;
+}
 
 const COMMON_FILLS =
   'Taker: buy at the decision-time ask, after a 0.3, 0.5, 1.0 or 1.75 second delay, limit 0.01 above the decision average price. Maker: rest a bid on the favoured side (a: join best bid, cancel at t0; b: cancel at t0 plus 5 s). Filled from real trades, queue-aware.';
@@ -52,7 +60,7 @@ export const PM_STRATEGIES: PmStrategy[] = [
     overview: [
       'Side: BTC mid versus the 60-second average of BTC mid since t0 minus 60 s, measured at t0 minus 20, 15, 10, 5 and 3 seconds. Above the average means Up, below means Down. The Polymarket price never picks the side.',
       'Trade only if the gap is at least 2 bp and the favoured side best ask is at most 0.75. Stake $100 per round and decision time. Rounds run 24/7, 288 a day.',
-      'Value filters on the same row: A/B/C use the fixed fair table (C primary, m=0.02). Variant D (paper-only) uses a σ-adjusted fair — more aggressive in calm tape, stricter in high vol, blocks one-sided chase; compare to C after ~1,000 signals.',
+      'Value filters A/B/C use the fixed fair table (C primary, m=0.02). See BTC 5m D for the σ-adjusted Variant D paper book.',
       COMMON_FILLS,
       'Fees: taker 0.05 times (1 - p) per $, maker 0 (rebate ignored). Outcome from the Chainlink TWAP settlement (btc-5m-twap-60), resolved by Polymarket.',
       'Decision rule after 14 days (made by a person): taker 0.5 s at -10 s with at least +3% per $ and at least 60% fill, or maker with at least +3% per $ and at least 30 fills a day. History for comparison: about +5% at -10 s, +8% at -5 s.',
@@ -60,6 +68,29 @@ export const PM_STRATEGIES: PmStrategy[] = [
     ],
     historyNote: 'History for comparison: about +5% per $ at -10 s and +8% at -5 s (2,000 markets, gap at least 2 bp).',
     barsNote: '14-day rule check (at -10 s, to be decided by a person)',
+  },
+  {
+    key: 'btc_5m_d',
+    sourceKey: 'btc_5m',
+    valueFilter: 'D',
+    slug: 'btc-5m-d',
+    label: 'BTC 5m D (σ)',
+    asset: 'BTC',
+    windowSeconds: 300,
+    offsets: [-20, -15, -10, -5, -3],
+    started: '2026-12-03',
+    title: 'Polymarket BTC 5m Variant D — σ-adjusted fair (paper)',
+    blurb:
+      'Same BTC 5m 2 bp universe as the main paper book, but only Variant D: σ-adjusted fair (calmer = more aggressive, high vol = stricter). Observation only; compare to C after ~1,000 signals.',
+    overview: [
+      'Same markets and 2 bp / ask ≤ 0.75 gate as BTC 5m. Logged on the same paper process; this tab shows only rows that pass Variant D.',
+      'fair_D = 0.5 + (fair − 0.5) × clip(σ_ref/σ, 0.60, 1.40) from 30m 1s return σ. Pass if walked $5 price ≤ breakeven_D − 0.02, and not a one-sided chase (|gap|/(σ√τ) ≥ 2 with an expensive walk).',
+      'Purpose: paper-only A/B vs C vs D. Do not use for live until ~1,000 D signals are compared to C.',
+      COMMON_FILLS,
+      SIMULATED,
+    ],
+    historyNote: null,
+    barsNote: 'Compare to BTC 5m Value C at -10 s after ~1,000 Variant D signals',
   },
   {
     key: 'eth_5m',

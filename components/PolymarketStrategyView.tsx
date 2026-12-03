@@ -16,13 +16,6 @@ const VARIANT_LABEL: Record<string, string> = {
   maker_b: 'Maker b (cancel at t0 + 5 s)',
 };
 const VARIANTS = ['taker_L0.3', 'taker_L0.5', 'taker_L1.0', 'maker_a', 'maker_b'];
-/** Value-filter chips on BTC 5m paper (D = σ-adjusted fair). */
-const VALUE_FILTERS = [
-  { key: 'plain', label: 'All (plain)' },
-  { key: 'C', label: 'Value C' },
-  { key: 'D', label: 'Value D (σ)' },
-] as const;
-type ValueFilterKey = (typeof VALUE_FILTERS)[number]['key'];
 const VARIANT_COLOR: Record<string, string> = {
   'taker_L0.3': '#38bdf8',
   'taker_L0.5': '#22c55e',
@@ -81,7 +74,6 @@ function significance(lo: number | null | undefined, hi: number | null | undefin
 export default function PolymarketStrategyView({ slug }: { slug: string }) {
   const strategy = pmStrategyBySlug(slug) ?? PM_STRATEGIES[0];
   const [offset, setOffset] = useState(-10);
-  const [valueFilter, setValueFilter] = useState<ValueFilterKey>('plain');
   const [chartMode, setChartMode] = useState<'pnl' | 'total'>('pnl');
   const { data, error, isLoading } = useSWR(
     `/api/polymarket?strategy=${strategy.key}&offset=${offset}`,
@@ -152,21 +144,12 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
     status?.first_t0 && rounds.length && Number(rounds[0].t0) > Number(status.first_t0) + roundSeconds
   );
 
-  const rowsAt = summary.filter(
-    (r) => Number(r.T_offset) === offset && (r.value_variant || 'plain') === valueFilter
-  );
-  const primary = summary.filter(
-    (r) => Number(r.T_offset) === -10 && (r.value_variant || 'plain') === valueFilter
-  );
+  const rowsAt = summary.filter((r) => Number(r.T_offset) === offset);
+  const primary = summary.filter((r) => Number(r.T_offset) === -10);
   const tk = primary.find((r) => r.variant === 'taker_L0.5');
   const makers = primary.filter((r) => String(r.variant).startsWith('maker'));
   const computedAt = summary.find((r) => r.computed_at)?.computed_at ?? null;
-  const showValueFilters = strategy.key === 'btc_5m';
-  const roundsForTable = useMemo(() => {
-    if (valueFilter === 'C') return roundRows.filter((r) => r.value_C === true);
-    if (valueFilter === 'D') return roundRows.filter((r) => r.value_D === true);
-    return roundRows;
-  }, [roundRows, valueFilter]);
+  const showDCols = strategy.key === 'btc_5m_d';
 
   const dailyAt = daily.filter((r) => Number(r.T_offset) === offset);
   const cum: Record<string, number> = { 'taker_L0.3': 0, 'taker_L0.5': 0, 'taker_L1.0': 0, maker_a: 0, maker_b: 0 };
@@ -286,31 +269,10 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
         ))}
       </div>
 
-      {showValueFilters ? (
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="text-[10px] text-hl-muted mr-1">Value filter</span>
-          {VALUE_FILTERS.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              onClick={() => setValueFilter(v.key)}
-              className={`px-2 py-1 text-xs rounded border ${
-                valueFilter === v.key ? 'border-hl-accent text-hl-accent' : 'border-hl-border text-hl-secondary'
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
-          <span className="text-[10px] text-hl-muted ml-2">
-            D = σ-adjusted fair (paper-only; compare to C after ~1,000 signals)
-          </span>
-        </div>
-      ) : null}
-
       {rowsAt.length ? (
         <div className="panel p-3 overflow-x-auto">
           <div className="text-xs text-hl-secondary mb-2">
-            Decision time {offset} s · value {valueFilter} · $100 per round · cumulative · refreshed every 15 min
+            Decision time {offset} s · $100 per round · cumulative · refreshed every 15 min
             {computedAt ? ` (last ${utc(computedAt)})` : ''} · the chart and daily table update after each round
           </div>
           <table className="w-full text-xs font-num">
@@ -465,11 +427,10 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
         </div>
       ) : null}
 
-      {roundsForTable.length ? (
+      {roundRows.length ? (
         <div className="panel p-3 overflow-x-auto">
           <div className="text-xs text-hl-secondary mb-2">
-            Every round at {offset} s{showValueFilters ? ` · value ${valueFilter}` : ''}, newest first (last 50
-            {valueFilter !== 'plain' ? ' matching filter' : ''}). Prices are per share, 0 to 1. A share pays $1 if its side wins.
+            Every round at {offset} s, newest first (last 50). Prices are per share, 0 to 1. A share pays $1 if its side wins.
           </div>
           <table className="w-full text-xs font-num whitespace-nowrap">
             <thead>
@@ -478,11 +439,10 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
                 <th className="text-right font-normal">Side</th>
                 <th className="text-right font-normal">{strategy.asset} gap (bp)</th>
                 <th className="text-right font-normal">Ask at decision</th>
-                {showValueFilters ? (
+                {showDCols ? (
                   <>
-                    <th className="text-right font-normal">C</th>
-                    <th className="text-right font-normal">D</th>
                     <th className="text-right font-normal">σ scale</th>
+                    <th className="text-right font-normal">fair D</th>
                   </>
                 ) : null}
                 <th className="text-right font-normal">Taker 0.5 s price</th>
@@ -495,17 +455,16 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
               </tr>
             </thead>
             <tbody>
-              {roundsForTable.map((r) => (
+              {roundRows.map((r) => (
                 <tr key={`${r.t0}-${r.T_offset}`} className="border-t border-hl-border">
                   <td className="py-1 text-left">{utc(r.t0)}</td>
                   <td className="text-right">{r.side ?? '—'}</td>
                   <td className="text-right">{num(r.gap_bp, 1)}</td>
                   <td className="text-right">{r.traded ? num(r.ask, 3) : <span className="text-hl-muted">skip: {r.skip_reason}</span>}</td>
-                  {showValueFilters ? (
+                  {showDCols ? (
                     <>
-                      <td className="text-right">{r.value_C == null ? '—' : r.value_C ? 'Y' : 'n'}</td>
-                      <td className="text-right">{r.value_D == null ? '—' : r.value_D ? 'Y' : 'n'}</td>
                       <td className="text-right">{r.sigma_scale == null ? '—' : num(r.sigma_scale, 2)}</td>
+                      <td className="text-right">{r.fair_D == null ? '—' : num(r.fair_D, 3)}</td>
                     </>
                   ) : null}
                   <td className="text-right">{r.traded && r.px_t05 !== null ? num(r.px_t05, 3) : '—'}</td>
