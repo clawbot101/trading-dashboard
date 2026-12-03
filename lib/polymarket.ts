@@ -13,8 +13,9 @@ export const PM_OFFSETS = [-20, -15, -10, -5, -3];
 export const PM_VARIANTS = ['taker_L0.2', 'taker_L0.5', 'taker_L1.0', 'maker_a', 'maker_b'] as const;
 
 /** Rounds sent to the page per request: one decision time, at most this many days back. */
-export const PM_ROUNDS_DAYS = 30;
-const PM_ROUNDS_LIMIT = 10000;
+export const PM_ROUNDS_DAYS = 365;
+/** Cap per offset: 288 five-minute markets/day × 365 ≈ 105120; headroom for clock skew. */
+const PM_ROUNDS_LIMIT = 110000;
 const PM_RECENT_MARKETS = 20;
 
 export type PmStatus = {

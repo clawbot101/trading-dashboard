@@ -168,6 +168,12 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1">
+        <Link
+          href="/polymarket/live"
+          className="px-3 py-1 text-sm rounded border border-hl-border text-hl-secondary hover:text-hl-text"
+        >
+          Live
+        </Link>
         {PM_STRATEGIES.map((s) => (
           <Link
             key={s.key}
@@ -344,7 +350,7 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
           </div>
           <div className="text-xs text-hl-muted">
             $100 fixed stake per round, no compounding. Each line is a separate what-if account, not one combined account.
-            {chartTruncated ? ` Shows the last ${body?.rounds_days ?? 30} days only; the daily table below has the full history.` : ''}
+            {chartTruncated ? ` Shows the last ${body?.rounds_days ?? 365} days only; the daily table below has the full history.` : ''}
             {chartHasFlatGap
               ? ' Periods with no traded rounds (collector down or filter skips) are drawn flat: equity does not change until the next resolved trade.'
               : ''}

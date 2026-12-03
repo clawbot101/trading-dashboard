@@ -32,7 +32,8 @@ Open http://localhost:3000
 
 | Variable | Description |
 |----------|-------------|
-| `TIMESCALEDB_TRADING_URL` | PostgreSQL connection string for trading data |
+| `DATABASE_URL` / `TIMESCALEDB_TRADING_URL` | Trading + Polymarket paper DB |
+| `POLYMARKET_LIVE_DATABASE_URL` | Polymarket live ledger (`pm_live_orders`). Required for Overview live panel and `/polymarket/live`. Set in `.env.local` locally and in Vercel project env for deploy. |
 
 ## Database Schema
 

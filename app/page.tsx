@@ -5,6 +5,7 @@ import { useState, useMemo, useEffect, Fragment } from 'react';
 import EquityChart from '../components/EquityChart';
 import PnlChart from '../components/PnlChart';
 import ArchivedStrategiesPanel from '../components/ArchivedStrategiesPanel';
+import PolymarketLivePanel from '../components/PolymarketLivePanel';
 import { buildPnlCurve, alignCashFlowsToEquityCatchUp } from '../lib/pnlCurve';
 import { walletTail } from '../lib/format';
 
@@ -406,6 +407,8 @@ export default function OverviewPage() {
           <div className="text-hl-muted text-sm py-4">No strategies</div>
         )}
       </div>
+
+      <PolymarketLivePanel paused={paused} compact />
 
       {/* Main content: equity chart + right column */}
       <div className="mb-6 grid grid-cols-3 gap-4">
