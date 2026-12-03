@@ -52,6 +52,7 @@ export const PM_STRATEGIES: PmStrategy[] = [
     overview: [
       'Side: BTC mid versus the 60-second average of BTC mid since t0 minus 60 s, measured at t0 minus 20, 15, 10, 5 and 3 seconds. Above the average means Up, below means Down. The Polymarket price never picks the side.',
       'Trade only if the gap is at least 2 bp and the favoured side best ask is at most 0.75. Stake $100 per round and decision time. Rounds run 24/7, 288 a day.',
+      'Value filters on the same row: A/B/C use the fixed fair table (C primary, m=0.02). Variant D (paper-only) uses a σ-adjusted fair — more aggressive in calm tape, stricter in high vol, blocks one-sided chase; compare to C after ~1,000 signals.',
       COMMON_FILLS,
       'Fees: taker 0.05 times (1 - p) per $, maker 0 (rebate ignored). Outcome from the Chainlink TWAP settlement (btc-5m-twap-60), resolved by Polymarket.',
       'Decision rule after 14 days (made by a person): taker 0.5 s at -10 s with at least +3% per $ and at least 60% fill, or maker with at least +3% per $ and at least 30 fills a day. History for comparison: about +5% at -10 s, +8% at -5 s.',
