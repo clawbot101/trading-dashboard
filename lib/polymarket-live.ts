@@ -78,6 +78,16 @@ function publicError(err: unknown): string {
 
 export const PM_LIVE_ORDERS_PAGE_SIZE = 30;
 
+/** Connection-test junk before this decision time lives in pm_live_orders_archive only. */
+export const PM_LIVE_UI_MIN_DECISION_TIME = "2026-12-03 16:24:50+00";
+
+/** Live UI rows: real book only, after the archive cutoff. */
+const LIVE_UI_WHERE = `
+  dry_run = 0
+  AND COALESCE(NULLIF(decision_time, '')::timestamptz, to_timestamp(t0))
+      >= $1::timestamptz
+`;
+
 function emptyPayload(
   error: string | null,
   configured: boolean,
@@ -121,6 +131,7 @@ export async function getPolymarketLiveOrders(
     return emptyPayload("POLYMARKET_LIVE_DATABASE_URL is not set.", false, safeLimit, safeOffset);
   }
   try {
+    const minTs = PM_LIVE_UI_MIN_DECISION_TIME;
     const [summaryRes, equityRes, rowsRes] = await Promise.all([
       pool.query(
         `
@@ -138,26 +149,29 @@ export async function getPolymarketLiveOrders(
           AVG(CASE WHEN won IS NOT NULL AND status = 'filled' THEN won::float8 END)::float8 AS hit_rate,
           AVG(avg_fill_px) FILTER (WHERE status = 'filled' AND avg_fill_px IS NOT NULL)::float8 AS avg_fill_px
         FROM pm_live_orders
-        WHERE dry_run = 0
-        `
+        WHERE ${LIVE_UI_WHERE}
+        `,
+        [minTs]
       ),
       pool.query(
         `
         SELECT t0::bigint AS t0, pnl_usd::float8 AS pnl_usd
         FROM pm_live_orders
-        WHERE dry_run = 0 AND status = 'filled' AND pnl_usd IS NOT NULL
+        WHERE ${LIVE_UI_WHERE}
+          AND status = 'filled' AND pnl_usd IS NOT NULL
         ORDER BY t0 ASC
-        `
+        `,
+        [minTs]
       ),
       pool.query(
         `
         SELECT ${COLUMNS.map((c) => `"${c}"`).join(", ")}
         FROM pm_live_orders
-        WHERE dry_run = 0
+        WHERE ${LIVE_UI_WHERE}
         ORDER BY t0 DESC
-        LIMIT $1 OFFSET $2
+        LIMIT $2 OFFSET $3
         `,
-        [safeLimit, safeOffset]
+        [minTs, safeLimit, safeOffset]
       ),
     ]);
 
