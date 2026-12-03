@@ -63,6 +63,43 @@ function statusLabel(row: PmLiveOrder) {
   return 'pending';
 }
 
+/** Short human reason for rejected / unfilled / skipped rows. */
+function failureReason(row: PmLiveOrder): string | null {
+  const raw = (row.error || row.skip_reason || '').trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower.includes('max accuracy of 2 decimals') || lower.includes('invalid amounts')) {
+    return 'invalid amounts (maker ≤2 decimals, taker ≤4)';
+  }
+  if (lower.includes('not enough balance') || lower.includes('insufficient')) {
+    return 'insufficient balance';
+  }
+  if (lower.includes('geoblock') || lower.includes('blocked')) {
+    return 'geoblocked';
+  }
+  if (lower.includes('clob_clock_offset')) {
+    const m = raw.match(/clob_clock_offset\(([^)]+)\)/i);
+    return m ? `clock offset ${m[1]}` : 'clock offset too large';
+  }
+  if (lower.includes('gap<') || lower.includes('gap <')) return raw;
+  if (lower.includes('max_orders_per_day')) return 'max orders/day hit';
+  if (lower.includes('polyapiexception')) {
+    const nested = raw.match(/error_message[=:]?\s*(\{.*\}|'[^']+'|"[^"]+")/i);
+    if (nested) {
+      try {
+        const inner = nested[1].replace(/^['"]|['"]$/g, '');
+        const parsed = JSON.parse(inner.replace(/'/g, '"'));
+        if (parsed?.error) return String(parsed.error);
+      } catch {
+        /* fall through */
+      }
+    }
+    const short = raw.replace(/^PolyApiException:\s*/i, '').slice(0, 120);
+    return short || 'API error';
+  }
+  return raw.length > 140 ? `${raw.slice(0, 137)}…` : raw;
+}
+
 /** Polymarket live ledger: summary, fill PnL curve, orders under the chart (30 / page). */
 export default function PolymarketLivePanel({ paused = false }: { paused?: boolean }) {
   const [page, setPage] = useState(1);
@@ -163,8 +200,16 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
-                    <tr key={`${row.t0}-${row.dry_run}-${row.slug}`} className="border-b border-hl-border/40">
+                  {rows.map((row) => {
+                    const bad = row.status === 'rejected' || row.status === 'unfilled';
+                    const reason = failureReason(row);
+                    return (
+                    <tr
+                      key={`${row.t0}-${row.dry_run}-${row.slug}`}
+                      className={`border-b border-hl-border/40 ${
+                        bad ? 'bg-hl-loss/10 text-hl-loss' : ''
+                      }`}
+                    >
                       <td className="py-1.5 text-hl-muted whitespace-nowrap">{when(row)}</td>
                       <td className="py-1.5 whitespace-nowrap" title={row.slug || undefined}>
                         {marketLabel(row)}
@@ -176,9 +221,13 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
                         ) : null}
                       </td>
                       <td className="py-1.5 text-right font-num">{num(row.gap_bp, 2)}</td>
-                      <td className="py-1.5">
-                        {statusLabel(row)}
-                        {row.skip_reason ? <span className="text-hl-muted"> · {row.skip_reason}</span> : null}
+                      <td className="py-1.5" title={row.error || row.skip_reason || undefined}>
+                        <span className={bad ? 'font-medium text-hl-loss' : undefined}>
+                          {statusLabel(row)}
+                        </span>
+                        {reason ? (
+                          <span className={bad ? 'text-hl-loss' : 'text-hl-muted'}> · {reason}</span>
+                        ) : null}
                         {row.winner ? <span className="text-hl-muted"> · won {row.winner}</span> : null}
                       </td>
                       <td className="py-1.5 text-right font-num">
@@ -204,7 +253,8 @@ export default function PolymarketLivePanel({ paused = false }: { paused?: boole
                         {row.diff_px == null ? '—' : num(row.diff_px, 4)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {rows.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-4 text-hl-muted text-sm">

@@ -13,6 +13,7 @@ export type PmLiveOrder = {
   avg_fill_px: number | null;
   pnl_usd: number | null;
   skip_reason: string | null;
+  error: string | null;
   winner: string | null;
   won: number | null;
   decision_time: string | null;
@@ -52,6 +53,7 @@ const COLUMNS = [
   "avg_fill_px",
   "pnl_usd",
   "skip_reason",
+  "error",
   "winner",
   "won",
   "decision_time",
