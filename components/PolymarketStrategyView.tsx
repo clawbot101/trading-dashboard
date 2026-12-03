@@ -108,6 +108,9 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
   }, [rounds]);
 
   // One line per variant. 'total' starts at $10,000; 'pnl' starts at 0. $100 fixed stake, no compounding.
+  // Gaps longer than ~2 windows (collector down / no traded rounds) stay flat: hold the last level
+  // until the next resolve, so the chart does not draw a diagonal across the outage.
+  const flatGapSeconds = 2 * roundSeconds + 600;
   const equitySeries = useMemo(() => {
     // Only rounds we actually traded and that have resolved; skipped rounds have no PnL.
     const at = rounds.filter((r) => r.traded && r.won !== null);
@@ -117,12 +120,26 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
       let level = start;
       const points = [{ time: Number(at[0].t0), value: start }];
       for (const r of at) {
+        const t = Number(r.t0) + roundSeconds;
+        const last = points[points.length - 1];
+        if (t - last.time > flatGapSeconds) {
+          points.push({ time: t - 1, value: last.value });
+        }
         level += Number(r[ROUND_PNL_KEY[v]] ?? 0);
-        points.push({ time: Number(r.t0) + roundSeconds, value: level });
+        points.push({ time: t, value: level });
       }
       return { name: VARIANT_LABEL[v], color: VARIANT_COLOR[v], points, last: level, key: v };
     });
-  }, [rounds, chartMode, roundSeconds]);
+  }, [rounds, chartMode, roundSeconds, flatGapSeconds]);
+  const chartHasFlatGap = useMemo(() => {
+    const at = rounds.filter((r) => r.traded && r.won !== null);
+    for (let i = 1; i < at.length; i++) {
+      const prev = Number(at[i - 1].t0) + roundSeconds;
+      const next = Number(at[i].t0) + roundSeconds;
+      if (next - prev > flatGapSeconds) return true;
+    }
+    return false;
+  }, [rounds, roundSeconds, flatGapSeconds]);
   const chartTruncated = Boolean(
     status?.first_t0 && rounds.length && Number(rounds[0].t0) > Number(status.first_t0) + roundSeconds
   );
@@ -328,6 +345,9 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
           <div className="text-xs text-hl-muted">
             $100 fixed stake per round, no compounding. Each line is a separate what-if account, not one combined account.
             {chartTruncated ? ` Shows the last ${body?.rounds_days ?? 30} days only; the daily table below has the full history.` : ''}
+            {chartHasFlatGap
+              ? ' Periods with no traded rounds (collector down or filter skips) are drawn flat: equity does not change until the next resolved trade.'
+              : ''}
           </div>
           <PmEquityChart
             series={equitySeries}
