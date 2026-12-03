@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
 import PmEquityChart from './PmEquityChart';
-import { PM_STRATEGIES, pmFreshLimitSeconds, pmStrategyBySlug } from '../lib/polymarket-strategies';
+import { PM_LIVE_NAV, PM_STRATEGIES, pmFreshLimitSeconds, pmStrategyBySlug } from '../lib/polymarket-strategies';
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
@@ -169,10 +169,10 @@ export default function PolymarketStrategyView({ slug }: { slug: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1">
         <Link
-          href="/polymarket/live"
+          href={PM_LIVE_NAV.href}
           className="px-3 py-1 text-sm rounded border border-hl-border text-hl-secondary hover:text-hl-text"
         >
-          Live
+          {PM_LIVE_NAV.label}
         </Link>
         {PM_STRATEGIES.map((s) => (
           <Link

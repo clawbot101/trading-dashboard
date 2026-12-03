@@ -1,6 +1,15 @@
 // Polymarket paper strategies (polymarket-btc5m, pm_strategies.py). No DB access here, so the
 // client page can import it. Add an entry whenever a new Polymarket paper run is started.
 
+/** Live tab / page copy for the real BTC 5m book (not paper). */
+export const PM_LIVE_NAV = {
+  href: '/polymarket/live',
+  label: 'BTC 5m live (≥2 bp)',
+  title: 'Polymarket BTC 5m live (≥2 bp)',
+  blurb:
+    'Live BTC Up/Down 5-minute book. Stake ~$5. Trade when gap ≥ 2 bp and favoured ask ≤ 0.75. Paper tabs stay observation-only.',
+} as const;
+
 export type PmStrategyKey = 'btc_5m' | 'eth_5m' | 'btc_15m' | 'btc_15m_b5';
 
 export type PmStrategy = {

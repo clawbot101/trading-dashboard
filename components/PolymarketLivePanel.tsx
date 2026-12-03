@@ -4,6 +4,7 @@ import Link from 'next/link';
 import useSWR from 'swr';
 import PmEquityChart from './PmEquityChart';
 import type { PmLiveEquityPoint, PmLiveOrder, PmLiveSummary } from '../lib/polymarket-live';
+import { PM_LIVE_NAV } from '../lib/polymarket-strategies';
 
 const fetcher = async (url: string) => {
   const r = await fetch(url);
@@ -37,13 +38,7 @@ function statusLabel(row: PmLiveOrder) {
 }
 
 /** Polymarket live ledger: summary, fill PnL curve, recent orders. Paper stays on strategy tabs. */
-export default function PolymarketLivePanel({
-  paused = false,
-  compact = false,
-}: {
-  paused?: boolean;
-  compact?: boolean;
-}) {
+export default function PolymarketLivePanel({ paused = false }: { paused?: boolean }) {
   const { data, error } = useSWR('/api/polymarket-live', fetcher, {
     refreshInterval: paused ? 0 : 30000,
   });
@@ -57,22 +52,16 @@ export default function PolymarketLivePanel({
     <div className="space-y-3">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <div>
-          <div className="text-xs text-hl-secondary">Polymarket live</div>
+          <div className="text-xs text-hl-secondary">{PM_LIVE_NAV.label}</div>
           <div className="text-[10px] text-hl-muted">
             Real orders from pm_live_orders (dry_run = 0). Paper books are on the strategy tabs.
           </div>
         </div>
         <div className="flex items-center gap-3 text-[10px] text-hl-muted">
           {summary ? <span>{summary.total_rows} rounds · {summary.filled} fills</span> : null}
-          {compact ? (
-            <Link href="/polymarket/live" className="text-hl-accent hover:underline">
-              Open Live
-            </Link>
-          ) : (
-            <Link href="/polymarket/btc-5m" className="hover:text-hl-text">
-              Paper tabs
-            </Link>
-          )}
+          <Link href="/polymarket/btc-5m" className="hover:text-hl-text">
+            Paper tabs
+          </Link>
         </div>
       </div>
 
@@ -90,17 +79,13 @@ export default function PolymarketLivePanel({
       ) : (
         <>
           {summary ? (
-            <div className={`grid gap-2 ${compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'}`}>
+            <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
               <Stat label="Live PnL" value={usd(summary.pnl_usd)} tone={summary.pnl_usd} />
               <Stat label="Fills" value={String(summary.filled)} sub={`${summary.spent_usd.toFixed(2)} spent`} />
               <Stat label="Hit rate" value={summary.hit_rate == null ? '—' : `${(summary.hit_rate * 100).toFixed(0)}%`} />
               <Stat label="Avg fill px" value={num(summary.avg_fill_px, 3)} />
-              {!compact ? (
-                <>
-                  <Stat label="Unfilled / rejected" value={`${summary.unfilled} / ${summary.rejected}`} />
-                  <Stat label="Skipped / other" value={String(summary.skipped)} />
-                </>
-              ) : null}
+              <Stat label="Unfilled / rejected" value={`${summary.unfilled} / ${summary.rejected}`} />
+              <Stat label="Skipped / other" value={String(summary.skipped)} />
             </div>
           ) : null}
 
@@ -111,7 +96,7 @@ export default function PolymarketLivePanel({
                 series={[{ name: 'Live PnL', color: '#38bdf8', points: equity }]}
                 base={0}
                 baseTitle="0"
-                height={compact ? 180 : 240}
+                height={240}
               />
             </div>
           ) : null}
@@ -129,7 +114,7 @@ export default function PolymarketLivePanel({
                     <th className="pb-2 text-right font-normal">Size</th>
                     <th className="pb-2 text-right font-normal">Fill</th>
                     <th className="pb-2 text-right font-normal">PnL</th>
-                    {!compact ? <th className="pb-2 text-right font-normal">vs paper px</th> : null}
+                    <th className="pb-2 text-right font-normal">vs paper px</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -168,11 +153,9 @@ export default function PolymarketLivePanel({
                       >
                         {row.pnl_usd == null ? '—' : usd(row.pnl_usd)}
                       </td>
-                      {!compact ? (
-                        <td className="py-1.5 text-right font-num text-hl-muted">
-                          {row.diff_px == null ? '—' : num(row.diff_px, 4)}
-                        </td>
-                      ) : null}
+                      <td className="py-1.5 text-right font-num text-hl-muted">
+                        {row.diff_px == null ? '—' : num(row.diff_px, 4)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
