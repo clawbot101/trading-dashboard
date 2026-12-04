@@ -12,6 +12,8 @@ export const DEFAULT_ARCHIVED_STRATEGIES: readonly string[] = [
   'hip3_xsec_skip_momentum',
   'xsec_macd_hl_dryrun',
   'nansen_single_perp',
+  // Dry-run MW on alpha_trend_eth; live book is mw_majors_weak_live.
+  'mw_majors_weak',
 ];
 
 const SETTINGS_KEY = 'archived_strategies';
