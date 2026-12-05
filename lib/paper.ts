@@ -65,6 +65,28 @@ export const PAPER_PROFILES: Record<string, PaperProfile> = {
     fee_note: 'Fees are 3 bps on weight traded (limit-order assumption). A flat day has none.',
     flat_on_empty: true,
   },
+  lsr: {
+    title: 'LSR · Alphractal long/short ratio',
+    blurb: 'Long 5 lowest LSR, short 5 highest, 5-day hold average. 1x on $10,000.',
+    overview: [
+      'Market-neutral on Hyperliquid top-60 by 30-day median dollar volume (PAXG excluded). Rank by Alphractal account long/short ratio (signal ≤ T−2, forward-fill ≤3d). Long the 5 lowest, short the 5 highest, 10% of capital each. Fewer than 20 scored names makes that day’s sleeve empty.',
+      'Five daily sleeves are averaged (5-day hold), so an empty sleeve still leaves residual weight from prior days. Rebalance 00:05 UTC.',
+      'Costs: 4.5 bps of capital per unit of weight traded. Funding is the real Hyperliquid hourly rate. Capital $10,000. Source: Alphractal LSR + HL public info. Paper only — no orders.',
+    ],
+    fee_note: 'Fees are 4.5 bps on weight traded. Funding from Hyperliquid.',
+    flat_on_empty: false,
+  },
+  at_lsr: {
+    title: 'AT+LSR · AlphaTrend × LSR',
+    blurb: 'Long 5 highest AT−LSR score, short 5 lowest, 5-day hold. 1x on $10,000.',
+    overview: [
+      'Same U60 universe as LSR. Score = pct_rank(AlphaTrend distance, period 14) − pct_rank(LSR). Long the 5 highest scores, short the 5 lowest, 10% each. Fewer than 10 scored names makes that day’s sleeve empty.',
+      'Five daily sleeves are averaged (5-day hold). Rebalance 00:05 UTC with the LSR paper book.',
+      'Costs: 4.5 bps of capital per unit of weight traded. Funding is the real Hyperliquid hourly rate. Capital $10,000. Source: Alphractal LSR + HL candles. Paper only — no orders.',
+    ],
+    fee_note: 'Fees are 4.5 bps on weight traded. Funding from Hyperliquid.',
+    flat_on_empty: false,
+  },
 };
 
 export const SHARPE_MIN_DAYS = 7;
